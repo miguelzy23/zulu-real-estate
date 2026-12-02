@@ -759,7 +759,14 @@ p{margin:0; text-wrap:pretty;}
   display:flex; align-items:center; justify-content:center;
 }
 .lightbox[hidden]{display:none;}
-.lightbox img{max-width:min(90vw,1100px); max-height:80vh; object-fit:contain;}
+.lightbox{overflow:hidden;}
+.lightbox img{
+  max-width:min(90vw,1100px); max-height:80vh; object-fit:contain;
+  touch-action:none; -webkit-user-drag:none; user-select:none; -webkit-touch-callout:none;
+  cursor:zoom-in; will-change:transform;
+}
+.lightbox.zoomed img{cursor:grab;}
+.lightbox.zoomed img:active{cursor:grabbing;}
 .lightbox-close{
   position:absolute; top:22px; right:22px;
   font-size:13.5px; letter-spacing:.09em; text-transform:uppercase;
@@ -781,6 +788,20 @@ p{margin:0; text-wrap:pretty;}
   font-size:13px; letter-spacing:.05em; color:rgba(250,238,218,.75);
   font-variant-numeric:tabular-nums;
 }
+/* Los controles quedan por encima de la foto cuando está ampliada */
+.lightbox-close,.lightbox-nav,.lightbox-counter,.lightbox-zoom,.lightbox-hint{z-index:2;}
+.lightbox-zoom{position:absolute; right:22px; bottom:14px; display:flex; gap:8px;}
+.lightbox-zoom button{
+  width:44px; height:44px; border-radius:50%; font-size:22px; line-height:1;
+  color:var(--cream); background:rgba(10,10,10,.55); border:1px solid rgba(250,238,218,.4);
+}
+.lightbox-zoom button:hover{border-color:var(--cream);}
+.lightbox-hint{
+  position:absolute; bottom:60px; left:50%; transform:translateX(-50%); max-width:84vw; text-align:center;
+  font-size:13px; color:var(--cream); background:rgba(10,10,10,.7); padding:7px 14px; border-radius:99px;
+  transition:opacity .4s; pointer-events:none;
+}
+.lightbox-hint.off{opacity:0;}
 
 /* ============================================================
    FICHA — panel de detalle de una propiedad
@@ -1933,6 +1954,11 @@ body:has(#idiomaAviso:not([hidden])) .modo-prueba{display:none;}
   <img id="lightbox-img" src="" alt="">
   <button type="button" class="lightbox-nav lightbox-next" id="lightbox-next" aria-label="Foto siguiente">Siguiente</button>
   <div class="lightbox-counter" id="lightbox-counter"></div>
+  <div class="lightbox-hint" id="lightbox-hint" aria-hidden="true"></div>
+  <div class="lightbox-zoom" role="group" aria-label="Zoom de la foto">
+    <button type="button" id="lightbox-menos" aria-label="Alejar">−</button>
+    <button type="button" id="lightbox-mas" aria-label="Acercar">+</button>
+  </div>
 </div>
 
 <div class="ficha-backdrop" id="ficha-backdrop" hidden role="dialog" aria-modal="true" aria-label="Detalle de la propiedad">
@@ -2807,6 +2833,7 @@ body:has(#idiomaAviso:not([hidden])) .modo-prueba{display:none;}
   let indiceGaleria = 0;
 
   function mostrarFotoGaleria() {
+    reiniciarZoom();
     lightboxImg.src = fotosGaleria[indiceGaleria];
     lightboxCounter.textContent = `${indiceGaleria + 1} / ${fotosGaleria.length}`;
   }
@@ -2831,6 +2858,115 @@ body:has(#idiomaAviso:not([hidden])) .modo-prueba{display:none;}
     else if (e.shiftKey && activo === primero) { e.preventDefault(); ultimo.focus(); }
     else if (!e.shiftKey && activo === ultimo) { e.preventDefault(); primero.focus(); }
   }
+  /* Zoom de la foto: pellizco con dos dedos, doble toque, rueda del mouse, botones + / − y teclado.
+     Con la foto ampliada, un dedo la arrastra; sin ampliar, deslizar cambia de foto.
+     Todo es nativo (Pointer Events), sin librerías. */
+  const ZOOM_MAX = 4;
+  const lightboxHint = document.getElementById('lightbox-hint');
+  let zs = 1, ztx = 0, zty = 0;
+  const punteros = new Map();
+  let gesto = null, ultimoToque = { t: 0, x: 0, y: 0 }, tiempoHint = 0;
+  const entre = (v, a, b) => Math.min(b, Math.max(a, v));
+
+  function aplicarZoom(animar) {
+    lightboxImg.style.transition = animar && !matchMedia('(prefers-reduced-motion: reduce)').matches ? 'transform .22s var(--ease-out)' : 'none';
+    lightboxImg.style.transform = (zs === 1 && !ztx && !zty) ? '' : `translate(${ztx}px, ${zty}px) scale(${zs})`;
+    lightbox.classList.toggle('zoomed', zs > 1.001);
+    if (zs > 1.001) lightboxHint.classList.add('off');
+  }
+  function limitarZoom() {
+    const mx = Math.max(0, (lightboxImg.offsetWidth * zs - lightbox.clientWidth) / 2);
+    const my = Math.max(0, (lightboxImg.offsetHeight * zs - lightbox.clientHeight) / 2);
+    ztx = entre(ztx, -mx, mx); zty = entre(zty, -my, my);
+  }
+  /* Cambia la escala manteniendo quieto el punto (px, py) de la pantalla. */
+  function zoomEn(nueva, px, py, animar) {
+    nueva = entre(nueva, 1, ZOOM_MAX);
+    const r = lightbox.getBoundingClientRect();
+    const dx = px - (r.left + r.width / 2), dy = py - (r.top + r.height / 2), k = nueva / zs;
+    ztx = dx - (dx - ztx) * k; zty = dy - (dy - zty) * k; zs = nueva;
+    if (zs === 1) { ztx = 0; zty = 0; }
+    limitarZoom(); aplicarZoom(animar);
+  }
+  function zoomCentro(factor) {
+    const r = lightbox.getBoundingClientRect();
+    zoomEn(zs * factor, r.left + r.width / 2, r.top + r.height / 2, true);
+  }
+  function reiniciarZoom() {
+    zs = 1; ztx = 0; zty = 0; punteros.clear(); gesto = null;
+    aplicarZoom(false);
+  }
+  function mostrarPista() {
+    clearTimeout(tiempoHint);
+    lightboxHint.textContent = matchMedia('(pointer: coarse)').matches
+      ? T('Pellizca o toca dos veces para acercar')
+      : T('Usa la rueda del mouse, doble clic o + / − para acercar');
+    lightboxHint.classList.remove('off');
+    tiempoHint = setTimeout(() => lightboxHint.classList.add('off'), 4200);
+  }
+  const distancia = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+  const medio = (a, b) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
+
+  lightboxImg.addEventListener('pointerdown', e => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    try { lightboxImg.setPointerCapture(e.pointerId); } catch (_) {}
+    punteros.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (punteros.size === 2) {
+      const [a, b] = [...punteros.values()];
+      gesto = { tipo: 'pinza', d0: distancia(a, b), s0: zs, mid: medio(a, b), movido: true };
+    } else if (punteros.size === 1) {
+      gesto = { tipo: 'uno', x0: e.clientX, y0: e.clientY, t0: performance.now(), movido: false };
+    }
+  });
+  lightboxImg.addEventListener('pointermove', e => {
+    const p = punteros.get(e.pointerId);
+    if (!p || !gesto) return;
+    if (gesto.tipo === 'pinza' && punteros.size === 2) {
+      p.x = e.clientX; p.y = e.clientY;
+      const [a, b] = [...punteros.values()], m = medio(a, b);
+      ztx += m.x - gesto.mid.x; zty += m.y - gesto.mid.y; gesto.mid = m;
+      zoomEn(gesto.s0 * distancia(a, b) / Math.max(1, gesto.d0), m.x, m.y, false);
+    } else if (gesto.tipo === 'uno') {
+      const dx = e.clientX - p.x, dy = e.clientY - p.y;
+      p.x = e.clientX; p.y = e.clientY;
+      if (Math.hypot(e.clientX - gesto.x0, e.clientY - gesto.y0) > 10) gesto.movido = true;
+      if (zs > 1.001) { ztx += dx; zty += dy; limitarZoom(); aplicarZoom(false); }
+    }
+  });
+  function soltarPuntero(e) {
+    if (!punteros.has(e.pointerId)) return;
+    punteros.delete(e.pointerId);
+    const g = gesto;
+    if (punteros.size > 0) { gesto = { tipo: 'uno', x0: 0, y0: 0, t0: 0, movido: true }; return; }
+    gesto = null;
+    if (!g || g.tipo !== 'uno' || e.type === 'pointercancel') return;
+    const dx = e.clientX - g.x0, dy = e.clientY - g.y0;
+    if (g.movido) {
+      // Sin ampliar, un deslizamiento horizontal cambia de foto.
+      if (zs <= 1.001 && Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.5 && fotosGaleria.length > 1) {
+        if (dx < 0) fotoSiguiente(); else fotoAnterior();
+      }
+      return;
+    }
+    // Toque corto: dos seguidos y cercanos alternan entre 1x y 2.5x.
+    const ahora = performance.now();
+    if (ahora - ultimoToque.t < 320 && Math.hypot(e.clientX - ultimoToque.x, e.clientY - ultimoToque.y) < 30) {
+      ultimoToque.t = 0;
+      zoomEn(zs > 1.001 ? 1 : 2.5, e.clientX, e.clientY, true);
+    } else {
+      ultimoToque = { t: ahora, x: e.clientX, y: e.clientY };
+    }
+  }
+  lightboxImg.addEventListener('pointerup', soltarPuntero);
+  lightboxImg.addEventListener('pointercancel', soltarPuntero);
+  lightbox.addEventListener('wheel', e => {
+    e.preventDefault();
+    zoomEn(zs * Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0018)), e.clientX, e.clientY, false);
+  }, { passive: false });
+  document.getElementById('lightbox-mas').addEventListener('click', () => zoomCentro(1.5));
+  document.getElementById('lightbox-menos').addEventListener('click', () => zoomCentro(1 / 1.5));
+  addEventListener('resize', () => { if (!lightbox.hidden) { limitarZoom(); aplicarZoom(false); } });
+
   let focoGaleria = null;
   function abrirGaleria(fotos) {
     fotosGaleria = fotos;
@@ -2841,8 +2977,10 @@ body:has(#idiomaAviso:not([hidden])) .modo-prueba{display:none;}
     document.body.style.overflow = 'hidden';
     aislarFondo(lightbox);
     document.getElementById('lightbox-close').focus({ preventScroll: true });
+    mostrarPista();
   }
   function cerrarGaleria() {
+    reiniciarZoom();
     lightbox.hidden = true;
     document.body.style.overflow = fichaBackdrop.hidden ? '' : 'hidden';
     aislarFondo(fichaBackdrop.hidden ? null : fichaBackdrop);
@@ -3066,8 +3204,19 @@ body:has(#idiomaAviso:not([hidden])) .modo-prueba{display:none;}
     }
     if (!lightbox.hidden) {
       if (e.key === 'Escape') cerrarGaleria();
-      if (e.key === 'ArrowLeft') fotoAnterior();
-      if (e.key === 'ArrowRight') fotoSiguiente();
+      else if (e.key === '+' || e.key === '=') zoomCentro(1.5);
+      else if (e.key === '-' || e.key === '_') zoomCentro(1 / 1.5);
+      else if (e.key === '0') zoomEn(1, innerWidth / 2, innerHeight / 2, true);
+      else if (zs > 1.001 && e.key.startsWith('Arrow')) {
+        // Ampliada, las flechas mueven la foto en lugar de cambiarla.
+        e.preventDefault();
+        const paso = 80;
+        if (e.key === 'ArrowLeft') ztx += paso; if (e.key === 'ArrowRight') ztx -= paso;
+        if (e.key === 'ArrowUp') zty += paso; if (e.key === 'ArrowDown') zty -= paso;
+        limitarZoom(); aplicarZoom(true);
+      }
+      else if (e.key === 'ArrowLeft') fotoAnterior();
+      else if (e.key === 'ArrowRight') fotoSiguiente();
     } else if (!fichaBackdrop.hidden && e.key === 'Escape') {
       cerrarFicha();
     }
