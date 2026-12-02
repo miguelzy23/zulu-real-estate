@@ -828,6 +828,24 @@ p{margin:0; text-wrap:pretty;}
 }
 .ficha-fila dt{font-size:11.5px; letter-spacing:.06em; text-transform:uppercase; color:var(--on-cream-dim);}
 .ficha-fila dd{margin:3px 0 0; font-size:14.5px;}
+
+/* Cancha: el área del lote medida en canchas de fútbol (105 × 68 m = 7.140 m²).
+   Sin scroll-driven la cancha se ve ya llena; con él se llena al entrar en pantalla. */
+.cancha{margin:22px 0 0; padding-top:18px; border-top:1px solid var(--rule-hair);}
+.cancha-t{font-size:11.5px; letter-spacing:.06em; text-transform:uppercase; color:var(--on-cream-dim); margin:0;}
+.cancha-n{font-family:var(--font-display,inherit); font-size:26px; line-height:1.15; margin:6px 0 14px;}
+.cancha-n small{display:block; font-size:13.5px; font-family:inherit; color:var(--on-cream-dim); margin-top:3px;}
+.cancha-grid{display:grid; gap:10px; grid-template-columns:repeat(var(--cols,1),1fr); max-width:420px;}
+.cancha-svg{display:block; width:100%; height:auto; border-radius:3px;}
+.cancha-svg .c-fondo{fill:var(--cream-deep);}
+.cancha-svg .c-lineas{fill:none; stroke:var(--on-cream-dim); stroke-width:.7; opacity:.55;}
+.cancha-svg .c-lleno{fill:var(--ink); opacity:.86; transform-origin:0 0; transform:scaleX(var(--f,1));}
+.cancha-nota{font-size:12.5px; line-height:1.5; color:var(--on-cream-dim); margin:12px 0 0;}
+@supports (animation-timeline: view()){
+  .cancha-svg .c-lleno{animation:cancha-llena linear both; animation-timeline:view(); animation-range:entry 0% entry 100%;}
+}
+@keyframes cancha-llena{from{transform:scaleX(0);} to{transform:scaleX(var(--f,1));}}
+@media (prefers-reduced-motion:reduce){.cancha-svg .c-lleno{animation:none; transform:scaleX(var(--f,1));}}
 .ficha-body .more{margin-top:24px;}
 .ficha-acciones{display:flex; align-items:center; flex-wrap:wrap; gap:14px 24px; margin-top:24px;}
 .ficha-acciones .more{margin-top:0;}
@@ -2592,6 +2610,34 @@ body:has(#idiomaAviso:not([hidden])) .modo-prueba{display:none;}
     b.closest('.ficha-reco').innerHTML = `<iframe src="https://www.youtube-nocookie.com/embed/${b.dataset.yt}?autoplay=1&rel=0" title="${T('Video de la propiedad')}" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen></iframe>`;
   });
 
+  /* Cancha de fútbol: da una idea del tamaño de un lote. Solo para lotes y fincas con
+     área de escritura (no inventa datos). Redondea a cuartos de cancha. */
+  const CANCHA_M2 = 7140; // 105 × 68 m
+  function canchaHTML(propiedad) {
+    const m2 = propiedad.area && propiedad.area.escritura_m2;
+    if (!m2 || !['lote', 'finca'].includes(propiedad.tipo)) return '';
+    const q = Math.round(m2 / CANCHA_M2 * 4) / 4;
+    if (q < 0.25) return '';
+    const entero = Math.floor(q), cuarto = ['', '¼', '½', '¾'][Math.round((q - entero) * 4)];
+    const etiqueta = (entero ? String(entero) : '') + cuarto;
+    const unidad = T(q <= 1 ? 'cancha de fútbol' : 'canchas de fútbol');
+    const n = Math.ceil(q), cols = n === 1 ? 1 : (n === 2 || n === 4 ? 2 : 3);
+    const linea = '<rect x=".5" y=".5" width="104" height="67"/><path d="M52.5 .5V67.5"/><circle cx="52.5" cy="34" r="9"/><rect x=".5" y="13.8" width="16.5" height="40.4"/><rect x="88" y="13.8" width="16.5" height="40.4"/>';
+    let canchas = '';
+    for (let i = 0; i < n; i++) {
+      const f = Math.min(1, Math.max(0, q - i));
+      canchas += `<svg class="cancha-svg" viewBox="0 0 105 68" aria-hidden="true" focusable="false"><rect class="c-fondo" width="105" height="68"/><rect class="c-lleno" width="105" height="68" style="--f:${f}"/><g class="c-lineas">${linea}</g></svg>`;
+    }
+    const m2txt = m2.toLocaleString(window.ZULU_LOC);
+    const texto = `${m2txt} m² ≈ ${etiqueta} ${unidad}`;
+    return `<div class="cancha" role="img" aria-label="${texto}">
+      <p class="cancha-t">${T('Para dimensionarlo')}</p>
+      <p class="cancha-n">≈ ${etiqueta} ${unidad}<small>${m2txt} m²</small></p>
+      <div class="cancha-grid" style="--cols:${cols}">${canchas}</div>
+      <p class="cancha-nota">${T('Cancha profesional: 105 × 68 m = 7.140 m². Es solo una forma de medir el tamaño: el terreno no tiene esa forma.')}</p>
+    </div>`;
+  }
+
   function fichaHTML(propiedad) {
     const fotos = (propiedad.media && propiedad.media.fotos) || [];
     const dataFotos = fotos.length ? ` data-fotos='${JSON.stringify(fotos)}'` : '';
@@ -2617,6 +2663,7 @@ body:has(#idiomaAviso:not([hidden])) .modo-prueba{display:none;}
         <p class="ficha-desc">${propiedad.descripcion_corta}</p>
         ${aviso}
         <div class="ficha-caracteristicas">${caracteristicasHTML(propiedad)}</div>
+        ${canchaHTML(propiedad)}
         <div class="ficha-acciones">
           ${cta}
           ${propiedad.estado === 'publicado' && propiedad.slug ? `<button type="button" class="ficha-compartir" data-slug="${propiedad.slug}" data-id="${propiedad.id}">${ICO_COMPARTIR}<span>${T('Compartir')}</span></button>` : ''}
