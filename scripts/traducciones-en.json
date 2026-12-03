@@ -206,6 +206,11 @@
  },
  "js": {
     "Pellizca o toca dos veces para acercar": "Pinch or double-tap to zoom in",
+    "{t}: foto {n} de {m}": "{t}: photo {n} of {m}",
+    "Zoom {n}×": "Zoom {n}×",
+    "Zoom máximo": "Maximum zoom",
+    "Zoom normal": "Normal size",
+    "Esta foto ya está en su máxima resolución": "This photo is already at its maximum resolution",
     "Usa la rueda del mouse, doble clic o + / − para acercar": "Use the mouse wheel, double-click or + / − to zoom in",
     "Modo de prueba": "Test mode",
     "Salir": "Exit",

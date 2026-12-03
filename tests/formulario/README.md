@@ -33,3 +33,12 @@ curl -sL -H 'Content-Type: text/plain;charset=utf-8' --data '{"nombre":"PRUEBA",
 curl -sL -H 'Content-Type: text/plain;charset=utf-8' --data '{"nombre":"PRUEBA","contacto":"prueba@example.com","envio_id":"prueba-1","huella":"hPRUEBA1"}' "$U"   # {"ok":true,"repetido":true,...}  (sin fila nueva)
 curl -sL -H 'Content-Type: text/plain;charset=utf-8' --data '{"contacto":"x@example.com"}' "$U"                                                                      # {"ok":false,"error":"faltan-datos"}
 ```
+
+## Zoom de la galería de fotos (pagina.test.js)
+
+Las pruebas de zoom están marcadas **(simulado)** y son reproducibles abriendo `pagina.test.html`:
+
+- Simulan eventos de puntero, teclado y el tamaño de pantalla / densidad de píxeles (DPR) del iframe, y controlan a mano cuándo "termina" la descarga de la foto HD (`Image` falsa).
+- Cubren: descarga HD que termina tras cerrar/reabrir o tras cambiar de propiedad, navegación rápida entre fotos, límites de zoom por tamaño y DPR, reemplazo HD sin saltos de tamaño/escala/posición, teclado y foco, anuncios para lector de pantalla y movimiento reducido.
+- **No demuestran** que el pellizco ni el doble toque funcionen en Safari/iPhone, ni la nitidez real en pantalla: eso se comprueba a mano en un móvil real abriendo la vista previa del PR.
+- Las pruebas `BARRA` fallan si la pestaña no se está pintando (visor oculto); también fallan en `main`.

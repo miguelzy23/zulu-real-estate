@@ -795,6 +795,8 @@ p{margin:0; text-wrap:pretty;}
   transition:opacity .4s; pointer-events:none;
 }
 .lightbox-hint.off{opacity:0;}
+.lightbox-zoom button[aria-disabled="true"]{opacity:.4;}
+@media (prefers-reduced-motion:reduce){.lightbox-hint{transition:none;}}
 
 /* ============================================================
    FICHA — panel de detalle de una propiedad
@@ -1948,6 +1950,7 @@ body:has(#idiomaAviso:not([hidden])) .modo-prueba{display:none;}
   <button type="button" class="lightbox-nav lightbox-next" id="lightbox-next" aria-label="Foto siguiente">Siguiente</button>
   <div class="lightbox-counter" id="lightbox-counter"></div>
   <div class="lightbox-hint" id="lightbox-hint" aria-hidden="true"></div>
+  <div class="sr-only" id="lightbox-estado" role="status" aria-live="polite" aria-atomic="true"></div>
   <div class="lightbox-zoom" role="group" aria-label="Zoom de la foto">
     <button type="button" id="lightbox-menos" aria-label="Alejar">−</button>
     <button type="button" id="lightbox-mas" aria-label="Acercar">+</button>
@@ -2830,7 +2833,9 @@ body:has(#idiomaAviso:not([hidden])) .modo-prueba{display:none;}
   function mostrarFotoGaleria() {
     reiniciarZoom();
     lightboxImg.src = fotosGaleria[indiceGaleria];
+    lightboxImg.alt = textoFoto();
     lightboxCounter.textContent = `${indiceGaleria + 1} / ${fotosGaleria.length}`;
+    anunciar(textoFoto(), 150);
   }
   /* Mientras una ventana está abierta, el resto de la página queda inerte (teclado y lector de
      pantalla no se escapan hacia el menú de atrás) y Tab da la vuelta dentro de la ventana. */
@@ -2856,39 +2861,63 @@ body:has(#idiomaAviso:not([hidden])) .modo-prueba{display:none;}
   /* Zoom de la foto: pellizco con dos dedos, doble toque, rueda del mouse, botones + / − y teclado.
      Con la foto ampliada, un dedo la arrastra; sin ampliar, deslizar cambia de foto.
      Todo es nativo (Pointer Events), sin librerías. */
-  const ZOOM_MAX = 4, hdListas = new Set(), hdPendientes = new Set();
+  const ZOOM_MAX = 4, hdListas = new Map(), hdPendientes = new Map();   // url -> [ancho, alto] / url -> Image en descarga
   const lightboxHint = document.getElementById('lightbox-hint');
   let zs = 1, ztx = 0, zty = 0;
   const punteros = new Map();
-  let gesto = null, ultimoToque = { t: 0, x: 0, y: 0 }, tiempoHint = 0;
+  let gesto = null, ultimoToque = { t: 0, x: 0, y: 0 }, tiempoHint = 0, tiempoAviso = 0, zsAnunciado = 1, tituloGaleria = '';
+  const lightboxEstado = document.getElementById('lightbox-estado');
   const entre = (v, a, b) => Math.min(b, Math.max(a, v));
 
-  /* El zoom máximo depende de los píxeles reales de la foto en pantalla: más allá se ve borrosa. */
+  /* El zoom máximo sale de los píxeles reales de la foto frente a los píxeles físicos que ocupa en pantalla
+     (ancho mostrado × densidad de píxeles): más allá se ve borrosa. Sin resolución de sobra no hay zoom. */
   function zoomMaximo() {
-    const real = lightboxImg.naturalWidth / Math.max(1, lightboxImg.offsetWidth * (window.devicePixelRatio || 1));
-    return entre(real * 1.15, 2, ZOOM_MAX);
+    const fisicos = lightboxImg.offsetWidth * (window.devicePixelRatio || 1);
+    if (!lightboxImg.naturalWidth || !fisicos) return 1;
+    const m = lightboxImg.naturalWidth / fisicos * 1.15;
+    return m < 1.25 ? 1 : Math.min(ZOOM_MAX, m);
   }
-  /* Al acercar, cambia a la versión de alta resolución de esa foto (si existe) cuando ya esté descargada. */
+  const ahorroDeDatos = () => { const c = navigator.connection; return !!(c && (c.saveData || /(^|-)2g$/.test(c.effectiveType || ''))); };
+  /* Versión de alta resolución: se pide solo al acercar y cada vez se valida contra la galería, la foto y la
+     URL VIGENTES, así una descarga atrasada nunca reemplaza otra foto. Mantiene escala y posición. */
   function cargarHd() {
     const i = indiceGaleria, url = fotosHdGaleria[i];
-    if (!url) return;
-    const poner = () => {
-      if (lightbox.hidden || indiceGaleria !== i || lightboxImg.getAttribute('src') === url) return;
+    if (!url || lightbox.hidden || zs <= 1.15 || ahorroDeDatos()) return;
+    const medidas = hdListas.get(url);
+    if (medidas) {
+      if (lightboxImg.getAttribute('src') === url) return;
+      if (Math.abs(lightboxImg.naturalWidth / lightboxImg.naturalHeight - medidas[0] / medidas[1]) > 0.01) return;   // otra proporción: provocaría un salto
       lightboxImg.src = url; limitarZoom(); aplicarZoom(false);
-    };
-    if (hdListas.has(url)) { poner(); return; }
+      return;
+    }
     if (hdPendientes.has(url)) return;
-    hdPendientes.add(url);
     const pre = new Image();
-    pre.onload = () => { hdPendientes.delete(url); hdListas.add(url); poner(); };
+    hdPendientes.set(url, pre);
+    pre.onload = () => { hdPendientes.delete(url); hdListas.set(url, [pre.naturalWidth, pre.naturalHeight]); cargarHd(); };
     pre.onerror = () => hdPendientes.delete(url);
     pre.src = url;
+  }
+  function cancelarHd() {
+    hdPendientes.forEach(pre => { pre.onload = pre.onerror = null; pre.src = ''; });
+    hdPendientes.clear();
+  }
+  /* Anuncios para lector de pantalla: uno solo y con pausa, para no repetirlos durante un pellizco. */
+  function anunciar(texto, demora) {
+    clearTimeout(tiempoAviso);
+    tiempoAviso = setTimeout(() => { lightboxEstado.textContent = texto; }, demora == null ? 700 : demora);
+  }
+  const textoZoom = () => T('Zoom {n}×').replace('{n}', String(Math.round(zs * 10) / 10).replace('.', window.ZULU_LANG === 'en' ? '.' : ','));
+  function textoFoto() {
+    return T('{t}: foto {n} de {m}').replace('{t}', tituloGaleria).replace('{n}', indiceGaleria + 1).replace('{m}', fotosGaleria.length);
   }
   function aplicarZoom(animar) {
     lightboxImg.style.transition = animar && !matchMedia('(prefers-reduced-motion: reduce)').matches ? 'transform .22s var(--ease-out)' : 'none';
     lightboxImg.style.transform = (zs === 1 && !ztx && !zty) ? '' : `translate(${ztx}px, ${zty}px) scale(${zs})`;
     lightbox.classList.toggle('zoomed', zs > 1.001);
     if (zs > 1.001) { lightboxHint.classList.add('off'); if (zs > 1.15) cargarHd(); }
+    document.getElementById('lightbox-mas').setAttribute('aria-disabled', String(zs >= zoomMaximo() - 0.001));
+    document.getElementById('lightbox-menos').setAttribute('aria-disabled', String(zs <= 1.001));
+    if (Math.abs(zs - zsAnunciado) > 0.05) { zsAnunciado = zs; anunciar(textoZoom()); }
   }
   function limitarZoom() {
     const mx = Math.max(0, (lightboxImg.offsetWidth * zs - lightbox.clientWidth) / 2);
@@ -2897,7 +2926,14 @@ body:has(#idiomaAviso:not([hidden])) .modo-prueba{display:none;}
   }
   /* Cambia la escala manteniendo quieto el punto (px, py) de la pantalla. */
   function zoomEn(nueva, px, py, animar) {
-    nueva = entre(nueva, 1, zoomMaximo());
+    const tope = zoomMaximo(), pedida = nueva;
+    nueva = entre(nueva, 1, tope);
+    if (Math.abs(nueva - zs) < 0.001 && lightboxImg.naturalWidth) {
+      // Ya está en un límite: se dice una vez, sin repetirlo.
+      if (pedida > zs && tope === 1) anunciar(T('Esta foto ya está en su máxima resolución'), 100);
+      else if (pedida > zs) anunciar(textoZoom() + '. ' + T('Zoom máximo'), 100);
+      else if (pedida < zs || zs === 1) anunciar(T('Zoom normal'), 100);
+    }
     const r = lightbox.getBoundingClientRect();
     const dx = px - (r.left + r.width / 2), dy = py - (r.top + r.height / 2), k = nueva / zs;
     ztx = dx - (dx - ztx) * k; zty = dy - (dy - zty) * k; zs = nueva;
@@ -2909,7 +2945,7 @@ body:has(#idiomaAviso:not([hidden])) .modo-prueba{display:none;}
     zoomEn(zs * factor, r.left + r.width / 2, r.top + r.height / 2, true);
   }
   function reiniciarZoom() {
-    zs = 1; ztx = 0; zty = 0; punteros.clear(); gesto = null;
+    zs = 1; ztx = 0; zty = 0; punteros.clear(); gesto = null; zsAnunciado = 1;
     aplicarZoom(false);
   }
   function mostrarPista() {
@@ -2984,9 +3020,11 @@ body:has(#idiomaAviso:not([hidden])) .modo-prueba{display:none;}
   addEventListener('resize', () => { if (!lightbox.hidden) { limitarZoom(); aplicarZoom(false); } });
 
   let focoGaleria = null;
-  function abrirGaleria(fotos, hd) {
+  function abrirGaleria(fotos, hd, titulo) {
+    cancelarHd();
     fotosGaleria = fotos;
     fotosHdGaleria = hd || [];
+    tituloGaleria = titulo || '';
     indiceGaleria = 0;
     mostrarFotoGaleria();
     focoGaleria = document.activeElement;
@@ -2997,6 +3035,7 @@ body:has(#idiomaAviso:not([hidden])) .modo-prueba{display:none;}
     mostrarPista();
   }
   function cerrarGaleria() {
+    cancelarHd();
     reiniciarZoom();
     lightbox.hidden = true;
     document.body.style.overflow = fichaBackdrop.hidden ? '' : 'hidden';
@@ -3201,7 +3240,7 @@ body:has(#idiomaAviso:not([hidden])) .modo-prueba{display:none;}
     const botonFotos = e.target.closest('.tag-fotos');
     if (botonFotos) {
       const media = botonFotos.closest('.ficha-media[data-fotos]');
-      if (media) abrirGaleria(JSON.parse(media.dataset.fotos), media.dataset.fotosHd ? JSON.parse(media.dataset.fotosHd) : []);
+      if (media) abrirGaleria(JSON.parse(media.dataset.fotos), media.dataset.fotosHd ? JSON.parse(media.dataset.fotosHd) : [], (fichaContenido.querySelector('.ficha-body h3') || {}).textContent || '');
     }
   });
 
