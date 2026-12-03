@@ -324,6 +324,120 @@
       }
     });
 
+    /* ---- Zoom de la galería de fotos ----
+       TODO LO DE ESTE BLOQUE ES SIMULADO: eventos de puntero sintéticos, descargas HD controladas a mano, tamaño de pantalla y
+       densidad de píxeles (DPR) impuestos al iframe, en un navegador de escritorio. NO demuestra que el pellizco ni el doble toque
+       funcionen en Safari/iPhone: eso solo se comprueba en un móvil real (ver README). */
+    async function galeria(ruta, o) {
+      o = o || {};
+      var p = await cargar(ruta);
+      p.f.style.width = o.ancho || '420px'; p.f.style.height = '800px'; await dormir(300);
+      Object.defineProperty(p.w, 'devicePixelRatio', { configurable: true, get: function () { return o.dpr || 3; } });
+      if (o.reducir) { var mm = p.w.matchMedia.bind(p.w); p.w.matchMedia = function (q) { return /prefers-reduced-motion/.test(q) ? { matches: true, media: q, addEventListener: function () {}, removeEventListener: function () {} } : mm(q); }; }
+      p.falsas = [];   // Image() falsas: la descarga HD "termina" cuando el test llama a falsa.onload()
+      p.w.Image = function () { var f = { onload: null, onerror: null, naturalWidth: 3200, naturalHeight: 2400, _src: '' }; Object.defineProperty(f, 'src', { get: function () { return this._src; }, set: function (v) { this._src = v; } }); p.falsas.push(f); return f; };
+      for (var i = 0; i < 80 && !p.d.querySelector('.tag-fotos'); i++) await dormir(100);
+      cierto(p.d.querySelector('.tag-fotos'), 'la ficha no abrió');
+      return p;
+    }
+    var abrirFotos = async function (p) { p.d.querySelector('.tag-fotos').click(); await dormir(300); };
+    var fotoEl = function (p) { return p.$('lightbox-img'); };
+    var srcFoto = function (p) { return fotoEl(p).getAttribute('src'); };
+    var escala = function (p) { var m = fotoEl(p).style.transform.match(/scale\(([\d.]+)/); return m ? +m[1] : 1; };
+    var masZoom = function (p, n) { for (var i = 0; i < (n || 1); i++) p.$('lightbox-mas').click(); };
+    var tecla = function (p, k, extra) { p.w.dispatchEvent(new p.w.KeyboardEvent('keydown', Object.assign({ key: k, bubbles: true, cancelable: true }, extra || {}))); };
+
+    await prueba('HD (simulado): una descarga que termina tras cerrar y reabrir la galería no reemplaza ninguna foto, y se invalida al cerrar', async function () {
+      var p = await galeria('/lote-222-montesereno-el-retiro'); await abrirFotos(p);
+      p.$('lightbox-next').click(); await dormir(100); masZoom(p, 2); await dormir(300);
+      igual(p.falsas.length, 1, 'se pidió una descarga HD'); cierto(/hd\/dron-02/.test(p.falsas[0]._src), 'es la HD de la foto 2');
+      var tarde = p.falsas[0].onload; p.$('lightbox-close').click(); await dormir(100);
+      igual(p.falsas[0].onload, null, 'al cerrar se invalida la descarga pendiente');
+      await abrirFotos(p); masZoom(p, 2); await dormir(300);
+      tarde(); await dormir(150);   // la descarga vieja termina recién ahora
+      cierto(/assets\/lote-222\/dron-01\.jpg$/.test(srcFoto(p)), 'la foto 1 conserva su archivo: ' + srcFoto(p));
+      p.$('lightbox-next').click(); await dormir(300); masZoom(p, 2); await dormir(300);
+      cierto(/hd\/dron-02\.jpg$/.test(srcFoto(p)), 'la foto 2 sí usa su HD ya descargada: ' + srcFoto(p)); p.cerrar();
+    });
+    await prueba('HD (simulado): una descarga de OTRA propiedad que termina tarde no reemplaza la foto de la galería abierta', async function () {
+      var p = await galeria('/lote-222-montesereno-el-retiro'); await abrirFotos(p);
+      p.$('lightbox-next').click(); await dormir(100); masZoom(p, 2); await dormir(300);
+      var tardeA = p.falsas[0].onload;
+      p.$('lightbox-close').click(); await dormir(100); p.$('ficha-close').click(); await dormir(300);
+      var tarjeta = p.d.querySelector('.card[data-id="ZUL-2026-006"]'); cierto(tarjeta, 'no está la tarjeta de Barú'); tarjeta.click(); await dormir(600);
+      await abrirFotos(p); masZoom(p, 2); await dormir(300);
+      igual(p.falsas.length, 2, 'la galería de Barú pide su propia HD'); cierto(/hd\/vb-01/.test(p.falsas[1]._src), 'HD de la foto 1 de Barú');
+      tardeA(); await dormir(150);
+      cierto(/baru\/vb-01\.jpg$/.test(srcFoto(p)), 'sigue la foto de Barú: ' + srcFoto(p));
+      p.falsas[1].onload(); await dormir(200);
+      cierto(/baru\/hd\/vb-01\.jpg$/.test(srcFoto(p)), 'la HD propia sí se aplica: ' + srcFoto(p)); p.cerrar();
+    });
+    await prueba('galería (simulado): navegar rápido entre fotos y cerrar/reabrir deja foto y contador correctos, sin zoom heredado', async function () {
+      var p = await galeria('/villa-marina-de-baru-cartagena'); await abrirFotos(p);
+      var fotos = JSON.parse(p.d.querySelector('.ficha-media').dataset.fotos), idx = 0, total = fotos.length;
+      for (var i = 0; i < 12; i++) { var atras = i % 3 === 0; p.$(atras ? 'lightbox-prev' : 'lightbox-next').click(); idx = (idx + (atras ? -1 : 1) + total) % total; if (i % 2) masZoom(p, 1); }
+      p.$('lightbox-next').click(); idx = (idx + 1) % total; await dormir(250);
+      igual(p.$('lightbox-counter').textContent, (idx + 1) + ' / ' + total, 'contador');
+      cierto(srcFoto(p).indexOf(fotos[idx]) >= 0, 'la foto mostrada es la ' + (idx + 1) + ': ' + srcFoto(p)); igual(escala(p), 1, 'el zoom no se hereda al cambiar de foto');
+      masZoom(p, 2); p.$('lightbox-close').click(); await dormir(150); await abrirFotos(p);
+      igual([p.$('lightbox-counter').textContent, escala(p)], ['1 / ' + total, 1], 'al reabrir empieza en la foto 1 y sin zoom'); p.cerrar();
+    });
+    await prueba('límites (simulado): el zoom máximo sigue al tamaño real mostrado y a la densidad de píxeles; sin resolución de sobra no hay zoom', async function () {
+      var casos = [['390px', 3], ['390px', 2], ['1100px', 1], ['1100px', 2]];
+      for (var c = 0; c < casos.length; c++) {
+        var p = await galeria('/lote-222-montesereno-el-retiro', { ancho: casos[c][0], dpr: casos[c][1] }); await abrirFotos(p);
+        var im = fotoEl(p), fisicos = im.offsetWidth * casos[c][1], m = im.naturalWidth / fisicos * 1.15, esperado = m < 1.25 ? 1 : Math.min(4, m);
+        masZoom(p, 14); await dormir(300);
+        cierto(Math.abs(escala(p) - esperado) < 0.03, casos[c][0] + ' @' + casos[c][1] + 'x: esperado ' + esperado.toFixed(2) + ' y fue ' + escala(p));
+        cierto(escala(p) >= 1, 'nunca por debajo de 1');
+        igual(p.$('lightbox-mas').getAttribute('aria-disabled'), 'true', 'el botón + queda marcado en su límite (' + casos[c][0] + ' @' + casos[c][1] + 'x)'); p.cerrar();
+      }
+    });
+    await prueba('HD (simulado): el reemplazo conserva tamaño, escala y posición (sin saltos) y sube el límite de zoom sin cambiar el actual', async function () {
+      var p = await galeria('/lote-222-montesereno-el-retiro'); await abrirFotos(p);
+      p.$('lightbox-next').click(); await dormir(300); masZoom(p, 1); await dormir(300);
+      var im = fotoEl(p), maxAntes = (function () { masZoom(p, 10); return escala(p); })();
+      p.$('lightbox-menos').click(); await dormir(300); cierto(escala(p) > 1.15, 'sigue ampliada para que se pida la HD');
+      var s1 = escala(p), t1 = im.style.transform, r1 = im.getBoundingClientRect(), w1 = im.offsetWidth, h1 = im.offsetHeight;
+      p.falsas[0].onload(); await dormir(300);
+      cierto(/hd\/dron-02\.jpg$/.test(srcFoto(p)), 'se aplicó la HD: ' + srcFoto(p));
+      igual([im.style.transform, im.offsetWidth, im.offsetHeight, escala(p)], [t1, w1, h1, s1], 'transform, tamaño y escala iguales tras el reemplazo');
+      var r2 = im.getBoundingClientRect(); cierto(Math.abs(r2.left - r1.left) < .5 && Math.abs(r2.top - r1.top) < .5 && Math.abs(r2.width - r1.width) < .5, 'misma posición en pantalla');
+      masZoom(p, 10); cierto(escala(p) > maxAntes + 0.2, 'con la HD el límite de zoom sube (' + maxAntes.toFixed(2) + ' -> ' + escala(p).toFixed(2) + ')'); p.cerrar();
+    });
+    await prueba('teclado y foco (simulado): foco inicial en Cerrar, Tab da la vuelta, + − 0 y flechas, Escape cierra y devuelve el foco', async function () {
+      var p = await galeria('/lote-222-montesereno-el-retiro'); var abre = p.d.querySelector('.tag-fotos'); abre.focus(); await abrirFotos(p);
+      igual(p.d.activeElement.id, 'lightbox-close', 'foco inicial');
+      p.$('lightbox-mas').focus(); tecla(p, 'Tab'); igual(p.d.activeElement.id, 'lightbox-close', 'Tab desde el último vuelve al primero');
+      tecla(p, 'Tab', { shiftKey: true }); igual(p.d.activeElement.id, 'lightbox-mas', 'Shift+Tab desde el primero va al último');
+      tecla(p, '+'); await dormir(300); cierto(escala(p) > 1, '+ acerca');
+      var n = p.$('lightbox-counter').textContent; tecla(p, 'ArrowRight'); await dormir(300);
+      igual(p.$('lightbox-counter').textContent, n, 'con zoom las flechas mueven la foto, no la cambian');
+      tecla(p, '-'); tecla(p, '-'); await dormir(300); igual(escala(p), 1, '− vuelve a 1');
+      tecla(p, '+'); tecla(p, '0'); await dormir(300); igual(escala(p), 1, '0 reinicia');
+      tecla(p, 'ArrowRight'); await dormir(200); igual(p.$('lightbox-counter').textContent.charAt(0), '2', 'sin zoom la flecha cambia de foto');
+      tecla(p, 'Escape'); await dormir(200); cierto(p.$('lightbox').hidden, 'Escape cierra'); igual(p.d.activeElement === abre, true, 'el foco vuelve al botón que abrió la galería'); p.cerrar();
+    });
+    await prueba('accesibilidad (simulado): alt descriptivo, anuncio único tras un pellizco y límites anunciados', async function () {
+      var p = await galeria('/lote-222-montesereno-el-retiro'); await abrirFotos(p); await dormir(400);
+      var alt = fotoEl(p).alt; cierto(/Lote 222/.test(alt) && /foto 1 de 4/.test(alt), 'alt descriptivo: ' + alt);
+      igual(p.$('lightbox-estado').getAttribute('aria-live'), 'polite', 'región educada');
+      var cambios = 0, mo = new p.w.MutationObserver(function () { cambios++; }); mo.observe(p.$('lightbox-estado'), { childList: true, characterData: true, subtree: true });
+      var cx = p.w.innerWidth / 2, cy = p.w.innerHeight / 2, pe = function (t, id, x, y) { fotoEl(p).dispatchEvent(new p.w.PointerEvent(t, { pointerId: id, pointerType: 'touch', clientX: x, clientY: y, bubbles: true })); };
+      pe('pointerdown', 1, cx - 30, cy); pe('pointerdown', 2, cx + 30, cy);
+      for (var i = 1; i <= 14; i++) { pe('pointermove', 1, cx - 30 - i * 2, cy); pe('pointermove', 2, cx + 30 + i * 2, cy); }
+      pe('pointerup', 1, cx - 58, cy); pe('pointerup', 2, cx + 58, cy); igual(cambios, 0, 'durante el pellizco no se anuncia nada');
+      await dormir(1000); igual(cambios, 1, 'un solo anuncio al terminar'); cierto(/^Zoom [\d,]+×$/.test(p.$('lightbox-estado').textContent), 'texto: ' + p.$('lightbox-estado').textContent);
+      masZoom(p, 12); await dormir(300); cierto(/^Zoom [\d,]+×\. Zoom máximo$/.test(p.$('lightbox-estado').textContent), 'anuncia nivel y límite: ' + p.$('lightbox-estado').textContent);
+      p.$('lightbox-next').click(); await dormir(500); cierto(/foto 2 de 4/.test(p.$('lightbox-estado').textContent), 'anuncia la foto actual: ' + p.$('lightbox-estado').textContent); p.cerrar();
+    });
+    await prueba('movimiento reducido (simulado): sin transición del zoom y sin desvanecimiento de la pista', async function () {
+      var p = await galeria('/lote-222-montesereno-el-retiro', { reducir: true }); await abrirFotos(p); masZoom(p, 1); await dormir(100);
+      igual(fotoEl(p).style.transition, 'none', 'el zoom no se anima con movimiento reducido');
+      var regla = false; [].forEach.call(p.d.styleSheets, function (h) { try { [].forEach.call(h.cssRules, function (r) { if (r.conditionText && /prefers-reduced-motion/.test(r.conditionText) && /\.lightbox-hint/.test(r.cssText) && /transition:\s*none/.test(r.cssText)) regla = true; }); } catch (e) {} });
+      cierto(regla, 'la pista no se desvanece con movimiento reducido (regla CSS)'); p.cerrar();
+    });
+
     /* ---- Barra superior en celular: se desvanece, ya no cae deslizándose sobre el texto ---- */
     function irA(p, y) { p.d.documentElement.style.scrollBehavior = 'auto'; p.w.scrollTo(0, y); }   // instantáneo (la página usa desplazamiento suave)
     /* Estas pruebas dependen de que la página se esté pintando (requestAnimationFrame): si la pestaña está oculta, fallan con un aviso claro. */

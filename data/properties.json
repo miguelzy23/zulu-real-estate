@@ -112,6 +112,12 @@
         "assets/lote-222/dron-03.jpg",
         "assets/lote-222/dron-04.jpg"
       ],
+      "fotos_hd": [
+        null,
+        "assets/lote-222/hd/dron-02.jpg",
+        "assets/lote-222/hd/dron-03.jpg",
+        "assets/lote-222/hd/dron-04.jpg"
+      ],
       "video_archivo": "assets/lote-222/recorrido-lote.mp4"
     },
     "fecha_visita": "2026-09-05",
@@ -496,6 +502,17 @@
         "assets/baru/vb-07.jpg",
         "assets/baru/vb-08.jpg",
         "assets/baru/vb-09.jpg"
+      ],
+      "fotos_hd": [
+        "assets/baru/hd/vb-01.jpg",
+        "assets/baru/hd/vb-02.jpg",
+        "assets/baru/hd/vb-03.jpg",
+        "assets/baru/hd/vb-04.jpg",
+        "assets/baru/hd/vb-05.jpg",
+        "assets/baru/hd/vb-06.jpg",
+        "assets/baru/hd/vb-07.jpg",
+        "assets/baru/hd/vb-08.jpg",
+        "assets/baru/hd/vb-09.jpg"
       ]
     },
     "fecha_visita": "2026-10-07",
@@ -551,6 +568,12 @@
         "assets/la-clarita/lc-02.jpg",
         "assets/la-clarita/lc-03.jpg",
         "assets/la-clarita/lc-04.jpg"
+      ],
+      "fotos_hd": [
+        "assets/la-clarita/hd/lc-01.jpg",
+        "assets/la-clarita/hd/lc-02.jpg",
+        null,
+        null
       ]
     },
     "fecha_visita": "2026-10-03",
@@ -600,6 +623,12 @@
         "assets/la-ponderosa/po-06.jpg",
         "assets/la-ponderosa/po-07.jpg",
         "assets/la-ponderosa/po-08.jpg"
+      ],
+      "fotos_hd": [
+        "assets/la-ponderosa/hd/po-05.jpg",
+        "assets/la-ponderosa/hd/po-06.jpg",
+        "assets/la-ponderosa/hd/po-07.jpg",
+        "assets/la-ponderosa/hd/po-08.jpg"
       ]
     },
     "fecha_visita": "2026-10-06",
