@@ -751,7 +751,7 @@ p{margin:0; text-wrap:pretty;}
 .lightbox img{
   max-width:min(90vw,1100px); max-height:80vh; object-fit:contain;
   touch-action:none; -webkit-user-drag:none; user-select:none; -webkit-touch-callout:none;
-  cursor:zoom-in; will-change:transform;
+  cursor:zoom-in;
 }
 .lightbox.zoomed img{cursor:grab;}
 .lightbox.zoomed img:active{cursor:grabbing;}
@@ -2602,7 +2602,8 @@ body:has(#idiomaAviso:not([hidden])) .modo-prueba{display:none;}
 
   function fichaHTML(propiedad) {
     const fotos = (propiedad.media && propiedad.media.fotos) || [];
-    const dataFotos = fotos.length ? ` data-fotos='${JSON.stringify(fotos)}'` : '';
+    const fotosHd = (propiedad.media && propiedad.media.fotos_hd) || [];
+    const dataFotos = fotos.length ? ` data-fotos='${JSON.stringify(fotos)}'${fotosHd.some(Boolean) ? ` data-fotos-hd='${JSON.stringify(fotosHd)}'` : ''}` : '';
     const proximamente = propiedad.estado === 'proximamente';
     const cta = proximamente
       ? `<span class="more" aria-disabled="true" id="ficha-contacto">${T('Video en camino')}${FLECHA}</span>`
@@ -2818,6 +2819,7 @@ body:has(#idiomaAviso:not([hidden])) .modo-prueba{display:none;}
   const lightboxImg = document.getElementById('lightbox-img');
   const lightboxCounter = document.getElementById('lightbox-counter');
   let fotosGaleria = [];
+  let fotosHdGaleria = [];   // versión de alta resolución (opcional) de cada foto; se carga solo al acercar
   let indiceGaleria = 0;
 
   function mostrarFotoGaleria() {
@@ -2849,18 +2851,39 @@ body:has(#idiomaAviso:not([hidden])) .modo-prueba{display:none;}
   /* Zoom de la foto: pellizco con dos dedos, doble toque, rueda del mouse, botones + / − y teclado.
      Con la foto ampliada, un dedo la arrastra; sin ampliar, deslizar cambia de foto.
      Todo es nativo (Pointer Events), sin librerías. */
-  const ZOOM_MAX = 4;
+  const ZOOM_MAX = 4, hdListas = new Set(), hdPendientes = new Set();
   const lightboxHint = document.getElementById('lightbox-hint');
   let zs = 1, ztx = 0, zty = 0;
   const punteros = new Map();
   let gesto = null, ultimoToque = { t: 0, x: 0, y: 0 }, tiempoHint = 0;
   const entre = (v, a, b) => Math.min(b, Math.max(a, v));
 
+  /* El zoom máximo depende de los píxeles reales de la foto en pantalla: más allá se ve borrosa. */
+  function zoomMaximo() {
+    const real = lightboxImg.naturalWidth / Math.max(1, lightboxImg.offsetWidth * (window.devicePixelRatio || 1));
+    return entre(real * 1.15, 2, ZOOM_MAX);
+  }
+  /* Al acercar, cambia a la versión de alta resolución de esa foto (si existe) cuando ya esté descargada. */
+  function cargarHd() {
+    const i = indiceGaleria, url = fotosHdGaleria[i];
+    if (!url) return;
+    const poner = () => {
+      if (lightbox.hidden || indiceGaleria !== i || lightboxImg.getAttribute('src') === url) return;
+      lightboxImg.src = url; limitarZoom(); aplicarZoom(false);
+    };
+    if (hdListas.has(url)) { poner(); return; }
+    if (hdPendientes.has(url)) return;
+    hdPendientes.add(url);
+    const pre = new Image();
+    pre.onload = () => { hdPendientes.delete(url); hdListas.add(url); poner(); };
+    pre.onerror = () => hdPendientes.delete(url);
+    pre.src = url;
+  }
   function aplicarZoom(animar) {
     lightboxImg.style.transition = animar && !matchMedia('(prefers-reduced-motion: reduce)').matches ? 'transform .22s var(--ease-out)' : 'none';
     lightboxImg.style.transform = (zs === 1 && !ztx && !zty) ? '' : `translate(${ztx}px, ${zty}px) scale(${zs})`;
     lightbox.classList.toggle('zoomed', zs > 1.001);
-    if (zs > 1.001) lightboxHint.classList.add('off');
+    if (zs > 1.001) { lightboxHint.classList.add('off'); if (zs > 1.15) cargarHd(); }
   }
   function limitarZoom() {
     const mx = Math.max(0, (lightboxImg.offsetWidth * zs - lightbox.clientWidth) / 2);
@@ -2869,7 +2892,7 @@ body:has(#idiomaAviso:not([hidden])) .modo-prueba{display:none;}
   }
   /* Cambia la escala manteniendo quieto el punto (px, py) de la pantalla. */
   function zoomEn(nueva, px, py, animar) {
-    nueva = entre(nueva, 1, ZOOM_MAX);
+    nueva = entre(nueva, 1, zoomMaximo());
     const r = lightbox.getBoundingClientRect();
     const dx = px - (r.left + r.width / 2), dy = py - (r.top + r.height / 2), k = nueva / zs;
     ztx = dx - (dx - ztx) * k; zty = dy - (dy - zty) * k; zs = nueva;
@@ -2956,8 +2979,9 @@ body:has(#idiomaAviso:not([hidden])) .modo-prueba{display:none;}
   addEventListener('resize', () => { if (!lightbox.hidden) { limitarZoom(); aplicarZoom(false); } });
 
   let focoGaleria = null;
-  function abrirGaleria(fotos) {
+  function abrirGaleria(fotos, hd) {
     fotosGaleria = fotos;
+    fotosHdGaleria = hd || [];
     indiceGaleria = 0;
     mostrarFotoGaleria();
     focoGaleria = document.activeElement;
@@ -3172,7 +3196,7 @@ body:has(#idiomaAviso:not([hidden])) .modo-prueba{display:none;}
     const botonFotos = e.target.closest('.tag-fotos');
     if (botonFotos) {
       const media = botonFotos.closest('.ficha-media[data-fotos]');
-      if (media) abrirGaleria(JSON.parse(media.dataset.fotos));
+      if (media) abrirGaleria(JSON.parse(media.dataset.fotos), media.dataset.fotosHd ? JSON.parse(media.dataset.fotosHd) : []);
     }
   });
 

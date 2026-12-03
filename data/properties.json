@@ -112,6 +112,12 @@
         "assets/lote-222/dron-03.jpg",
         "assets/lote-222/dron-04.jpg"
       ],
+      "fotos_hd": [
+        null,
+        "assets/lote-222/hd/dron-02.jpg",
+        "assets/lote-222/hd/dron-03.jpg",
+        "assets/lote-222/hd/dron-04.jpg"
+      ],
       "video_archivo": "assets/lote-222/recorrido-lote.mp4"
     },
     "fecha_visita": "2026-09-05",
