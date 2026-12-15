@@ -376,7 +376,9 @@
     [
      "Lot",
      "Fenced, with entrance gate"
-    ]
+    ],
+   ["Bathroom layout", "2 full and 1 guest"],
+   ["Service room", "With its own bathroom"]
    ]
   },
   "la-ponderosa": {
