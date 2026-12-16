@@ -1,4 +1,5 @@
 /* Contactos de zulurealstate.com -> hoja "Contactos".
+   Versión 2026-12-16 (columna nueva "Origen": de qué enlace o sitio llegó la persona; el aviso por correo la incluye)
    Versión 2026-11-25.2 (aviso por correo de cada contacto nuevo; para autorizarlo, ejecutar una vez probarAviso)
    Versión 2026-11-25 (filtro de spam: lo sospechoso va a la pestaña "Spam", nada se borra)
    Versión 2026-10-29 (formulario confiable): responde JSON legible desde el navegador, no duplica reintentos
@@ -6,7 +7,7 @@
    Después de pegar este código hay que crear una NUEVA VERSIÓN de la implementación (ver CONTACTOS.md). */
 
 const ENCABEZADO = ['Fecha', 'Nombre', 'Contacto', 'Presupuesto', 'Tipo de propiedad', 'Zona de interés', 'Notas', 'Página',
-                    'ID propiedad', 'Propiedad', 'Enlace de la propiedad', 'ID de envío', 'Idioma', 'Huella', 'Reemplaza a'];
+                    'ID propiedad', 'Propiedad', 'Enlace de la propiedad', 'ID de envío', 'Idioma', 'Huella', 'Reemplaza a', 'Origen'];
 const COL_ID_ENVIO = 12;
 const COL_HUELLA = 14;
 const MAX_TEXTO = 2000;
@@ -34,7 +35,7 @@ function limpiar(v) {
 
 // Abrir la dirección del script en el navegador (GET) sirve para comprobar que está activo; no muestra datos.
 function doGet() {
-  return responder({ ok: true, servicio: 'contactos', version: '2026-11-25.2', huella: true });
+  return responder({ ok: true, servicio: 'contactos', version: '2026-12-16', huella: true });
 }
 
 function doPost(e) {
@@ -98,7 +99,8 @@ function doPost(e) {
       envio,
       limpiar(datos.idioma),
       huella,
-      reemplaza || correccionDe
+      reemplaza || correccionDe,
+      limpiar(datos.origen).slice(0, 160)
     ];
     destino.appendRow(motivo ? fila.concat(motivo) : fila);
     SpreadsheetApp.flush();   // confirma la escritura antes de responder ok
@@ -145,6 +147,7 @@ function armarAviso(fila, enlaceHoja) {
     v[5] ? 'Zona: ' + v[5] : '',
     v[6] ? 'Mensaje: ' + v[6] : '',
     v[12] === 'en' ? 'Escribió desde la versión en inglés.' : '',
+    v[15] ? 'Llegó desde: ' + unaLinea(v[15]) : '',
     '',
     'Ver la hoja: ' + enlaceHoja
   ];
@@ -171,6 +174,11 @@ function asegurarEncabezado(hoja, titulos) {
   if (hoja.getLastRow() === 0) {
     hoja.appendRow(encabezado);
   } else {
+    // Una hoja "Spam" anterior a "Origen" tiene "Motivo" en la columna 16: se inserta una columna para no mezclar datos.
+    const posOrigen = ENCABEZADO.indexOf('Origen');
+    if (encabezado.length > posOrigen + 1 && encabezado[posOrigen + 1] === 'Motivo' && String(hoja.getRange(1, posOrigen + 1).getValue()) === 'Motivo') {
+      hoja.insertColumnBefore(posOrigen + 1);
+    }
     const actual = hoja.getRange(1, 1, 1, encabezado.length).getValues()[0];
     encabezado.forEach((t, i) => { if (!actual[i]) hoja.getRange(1, i + 1).setValue(t); });
   }
@@ -188,7 +196,7 @@ function formatearHoja(hoja) {
   const encabezado = hoja.getRange(1, 1, 1, columnas);
   encabezado.setFontWeight('bold').setBackground('#0A0A0A').setFontColor('#FAEEDA');
 
-  const anchos = [140, 160, 190, 170, 150, 170, 320, 260, 130, 220, 260, 150, 70, 110, 150];
+  const anchos = [140, 160, 190, 170, 150, 170, 320, 260, 130, 220, 260, 150, 70, 110, 150, 200];
   anchos.forEach((ancho, i) => hoja.setColumnWidth(i + 1, ancho));
 
   const filas = hoja.getLastRow();

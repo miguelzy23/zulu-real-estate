@@ -21,7 +21,8 @@ var ZuluSim = (function () {
     return {
       getLastRow: function () { return filas.length; },
       appendRow: function (r) { if (opc.fallaAlGuardar && filas.length > 0) throw new Error('boom'); filas.push(r); },
-      getRange: rango, setFrozenRows: function () {}, setColumnWidth: function () {}, setRowHeightsForced: function () {}
+      getRange: rango, setFrozenRows: function () {}, setColumnWidth: function () {}, setRowHeightsForced: function () {},
+      insertColumnBefore: function (c) { filas.forEach(function (f) { f.splice(c - 1, 0, ''); }); }
     };
     }
     var hoja = crearHoja(filas), hojaSpam = null;

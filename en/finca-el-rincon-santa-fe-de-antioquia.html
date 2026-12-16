@@ -3501,6 +3501,26 @@ body:has(#idiomaAviso:not([hidden])) .modo-prueba{display:none;}
      Solo contexto público: idioma, id público de la propiedad (ZUL-…), ubicación del botón, categoría del error. Nunca nombres,
      contactos, mensajes, códigos de consulta, ids de envío ni URLs. Si la analítica falla o está bloqueada, no pasa nada.
      Ver docs/analitica.md. */
+  /* Origen de la visita (para saber qué canal trae contactos): las etiquetas UTM del enlace (utm_source / utm_medium /
+     utm_campaign) o, si no hay, solo el nombre del sitio desde el que llegó. Se decide al CARGAR (abrir una ficha cambia la
+     dirección y quita los parámetros) y se guarda solo en esta pestaña (sessionStorage): se pierde al cerrarla. Únicamente
+     viaja con el formulario, en la columna "Origen". Sin cookies; no incluye direcciones completas ni datos personales. */
+  const ORIGEN = (() => {
+    const CLAVE = 'zulu-origen';
+    try { const g = sessionStorage.getItem(CLAVE); if (g !== null) return g; } catch (err) {}
+    const limpio = v => String(v || '').trim().slice(0, 40).replace(/[^\p{L}\p{N} _.\-]/gu, '');
+    let origen = '';
+    try {
+      const q = new URLSearchParams(location.search), fuente = limpio(q.get('utm_source'));
+      if (fuente) origen = [fuente, limpio(q.get('utm_medium')), limpio(q.get('utm_campaign'))].filter(Boolean).join(' / ');
+      else if (document.referrer) {
+        const h = new URL(document.referrer).hostname.replace(/^www\./, '');
+        if (h && h !== location.hostname.replace(/^www\./, '')) origen = 'sitio: ' + h.slice(0, 60);
+      }
+    } catch (err) {}
+    try { sessionStorage.setItem(CLAVE, origen); } catch (err) {}
+    return origen;
+  })();
   /* Modo de prueba del equipo: ?prueba=1 lo activa y ?prueba=0 lo desactiva. Se guarda en sessionStorage (solo esa pestaña, se
      pierde al cerrarla). Se evalúa al CARGAR la página (ver la llamada de abajo), no al primer evento: abrir una ficha cambia la
      dirección y quita el parámetro antes de que ocurra cualquier evento. */
@@ -3591,7 +3611,7 @@ body:has(#idiomaAviso:not([hidden])) .modo-prueba{display:none;}
 
     // La columna "Página" también deja constancia de la autorización y de
     // la versión de la política que aceptó la persona.
-    const autorizo = ' | Autorizó datos (política 2026-11-17)';
+    const autorizo = ' | Autorizó datos (política 2026-12-16)';
     let datos;
     if (form.rol.value === 'tengo') {
       // Propietario: se guarda en las mismas columnas de la hoja, con el motivo marcado al inicio de Notas
@@ -3620,6 +3640,7 @@ body:has(#idiomaAviso:not([hidden])) .modo-prueba{display:none;}
     // Datos para identificar la consulta (no tocan el mensaje de la persona). Van COMPLETOS antes de calcular la huella:
     // cambiar solo de propiedad, por ejemplo, ya cuenta como contenido distinto.
     datos.idioma = window.ZULU_LANG || 'es';
+    if (ORIGEN) datos.origen = ORIGEN;   // metadato: no entra en la huella ni cambia el mensaje de la persona
     if (form.zl_control.value) datos.control = form.zl_control.value;   // campo trampa: el script lo aparta en la pestaña "Spam"
     if (consulta) { datos.propiedad_id = consulta.id; datos.propiedad_titulo = consulta.titulo; datos.propiedad_url = consulta.url; }
     // Copia del contexto de ESTE envío para Analytics: mientras llega la respuesta la persona puede cambiar de rol o quitar la propiedad.

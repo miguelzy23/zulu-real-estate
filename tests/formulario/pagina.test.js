@@ -11,7 +11,8 @@
   }
 
   /* Carga la página en un iframe nuevo y espera a que haya propiedades y ficha. */
-  async function cargar(ruta) {
+  async function cargar(ruta, conservarOrigen) {
+    if (!conservarOrigen) { try { sessionStorage.removeItem('zulu-origen'); } catch (e) {} }   // el origen vive en sessionStorage, que comparten los iframes de esta página
     try { localStorage.setItem('zulu-idioma', /^\/en/.test(ruta) ? 'en' : 'es'); sessionStorage.setItem('zulu-idioma-visto', '1'); } catch (e) {}
     var f = document.createElement('iframe'); document.body.appendChild(f);
     await new Promise(function (r) { f.onload = r; f.src = ruta; });
@@ -54,7 +55,7 @@
   async function prueba(nombre, fn) {
     try { await fn(); registrar(nombre); } catch (e) { registrar(nombre, e); }
     document.querySelectorAll('iframe').forEach(function (f) { f.remove(); });
-    try { sessionStorage.removeItem('zulu-prueba'); } catch (e2) {}
+    try { sessionStorage.removeItem('zulu-prueba'); sessionStorage.removeItem('zulu-origen'); } catch (e2) {}
   }
   var COL = { propId: 8, envio: 11, huella: 13, reemplaza: 14 };
 
@@ -140,6 +141,23 @@
       var e = estado(p), c = s.llamadas[0];
       igual([e.exito, e.boton], [true, 'Enviado']); cierto(/Código de tu consulta: [A-Z0-9]{8}/.test(p.$('okRef').textContent), 'código visible');
       cierto(c.envio_id && /^h/.test(c.huella) && c.idioma === 'es', 'envio_id, huella e idioma'); igual(s.filas().length, 1); p.cerrar();
+    });
+    await prueba('ORIGEN: las etiquetas UTM del enlace viajan en el formulario como "fuente / medio / campaña", aunque se abra y cierre una ficha (que cambia la dirección)', async function () {
+      var p = await cargar('/index.html?utm_source=instagram&utm_medium=bio&utm_campaign=navidad'); var s = await servidor(p);
+      p.d.querySelector('.card[data-id]').click(); await dormir(500); p.$('ficha-close').click(); await dormir(300);
+      llenar(p, 'a@example.com', 'm'); await enviar(p);
+      igual(s.llamadas[0].origen, 'instagram / bio / navidad'); igual(s.filas()[0][15], 'instagram / bio / navidad', 'queda en la columna Origen'); p.cerrar();
+    });
+    await prueba('ORIGEN: sin etiquetas ni sitio de origen distinto, el envío no lleva origen y la columna queda vacía', async function () {
+      var p = await cargar('/index.html'); var s = await servidor(p); llenar(p, 'a@example.com', 'm'); await enviar(p);
+      igual(s.llamadas[0].origen, undefined, 'no se manda'); igual(s.filas()[0][15], '', 'columna vacía'); p.cerrar();
+    });
+    await prueba('ORIGEN: se limpia lo raro y lo largo, y la primera etiqueta de la sesión se conserva', async function () {
+      var p = await cargar('/index.html?utm_source=ins%3Cscript%3Ea%C3%B1o&utm_medium=%3D1%2B1&utm_campaign=' + new Array(80).join('z')); var s = await servidor(p); llenar(p, 'a@example.com', 'm'); await enviar(p);
+      var o = s.llamadas[0].origen; cierto(!/[<>=+]/.test(o), 'sin símbolos raros: ' + o); cierto(o.indexOf('año') > 0, 'conserva letras con tilde y ñ: ' + o);
+      cierto(o.split(' / ').every(function (x) { return x.length <= 40; }), 'cada parte recortada a 40: ' + o); p.cerrar();
+      var p2 = await cargar('/index.html?utm_source=google&utm_medium=gbp', true); var s2 = await servidor(p2); llenar(p2, 'b@example.com', 'm'); await enviar(p2);
+      igual(s2.llamadas[0].origen, o, 'otra carga en la misma sesión no pisa la primera etiqueta'); p2.cerrar();
     });
     await prueba('reintento IDÉNTICO tras respuesta perdida: mismo id, 1 sola fila', async function () {
       var p = await cargar('/index.html'); var s = await servidor(p); llenar(p, 'a@example.com', 'm');
@@ -395,6 +413,7 @@
     });
     await prueba('HD (simulado): el reemplazo conserva tamaño, escala y posición (sin saltos) y sube el límite de zoom sin cambiar el actual', async function () {
       var p = await galeria('/lote-222-montesereno-el-retiro'); await abrirFotos(p);
+      var st = p.d.createElement('style'); st.textContent = '.lightbox img{transition:none!important}'; p.d.head.appendChild(st);   // medir estados finales: con la pestaña sin pintar la animación quedaría a medias
       p.$('lightbox-next').click(); await dormir(300); masZoom(p, 1); await dormir(300);
       var im = fotoEl(p), maxAntes = (function () { masZoom(p, 10); return escala(p); })();
       p.$('lightbox-menos').click(); await dormir(300); cierto(escala(p) > 1.15, 'sigue ampliada para que se pida la HD');
