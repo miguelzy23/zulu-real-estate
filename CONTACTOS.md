@@ -81,3 +81,11 @@ confirmación. En la hoja quedan varias filas (la original y las correcciones, m
 silencio. Quien atiende debe quedarse con la fila más reciente de cada cadena.
 
 Pruebas reproducibles (sin enviar nada real): `tests/formulario/README.md`.
+
+## Columna "Origen" (versión 2026-12-16 del script)
+Desde esta versión la hoja Contactos (y "Spam") tiene una columna nueva al final, **Origen**: de qué enlace o sitio llegó la persona
+(por ejemplo `instagram / bio / navidad` o `sitio: google.com`). Sale de las etiquetas UTM del enlace (ver `docs/utm.md`) y viaja solo
+con el formulario. El aviso por correo la muestra como "Llegó desde: ...".
+- Al pegar el script nuevo y crear la **Nueva versión** de la implementación, `doGet` debe decir `2026-12-16`.
+- La columna se crea sola en el siguiente contacto. Una pestaña "Spam" anterior se migra sola (la columna "Motivo" se corre una posición).
+- Las filas anteriores quedan con Origen vacío.

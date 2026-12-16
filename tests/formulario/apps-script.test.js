@@ -22,10 +22,10 @@ prueba('JSON malo y datos faltantes se rechazan', function () {
   igual(ZuluSim.post(s.api, { nombre: 'Ana' }).error, 'faltan-datos');
   igual(s.filas.length, 0, 'no debe guardar nada');
 });
-prueba('guarda la fila con propiedad, id de envío, huella y encabezado de 15 columnas', function () {
+prueba('guarda la fila con propiedad, id de envío, huella y encabezado de 16 columnas (la última, "Origen")', function () {
   var s = ZuluSim.montar(CODIGO); var r = ZuluSim.post(s.api, base);
   igual([r.ok, r.codigo, r.huella], [true, 'AAAA1111', 'h0000000a1']);
-  igual(s.filas[0].length, 15); igual(s.filas[1][COL.propId], 'ZUL-2026-001'); igual(s.filas[1][COL.huella], 'h0000000a1');
+  igual(s.filas[0].length, 16); igual(s.filas[0][15], 'Origen'); igual(s.filas[1][COL.propId], 'ZUL-2026-001'); igual(s.filas[1][COL.huella], 'h0000000a1');
 });
 prueba('reintento IDÉNTICO (mismo id y huella) no crea otra fila', function () {
   var s = ZuluSim.montar(CODIGO); ZuluSim.post(s.api, base); var r = ZuluSim.post(s.api, base);
@@ -59,7 +59,7 @@ prueba('una hoja antigua con 8 columnas recibe los encabezados nuevos', function
 });
 prueba('campo trampa lleno: va a "Spam", no a Contactos, y responde como un envío normal', function () {
   var s = ZuluSim.montar(CODIGO); var r = ZuluSim.post(s.api, con({ control: 'robot' }));
-  igual([r.ok, r.huella], [true, 'h0000000a1']); igual(s.filas.length, 1, 'Contactos solo con el encabezado'); igual(s.spam.length, 2); igual(s.spam[1][15], 'campo trampa');
+  igual([r.ok, r.huella], [true, 'h0000000a1']); igual(s.filas.length, 1, 'Contactos solo con el encabezado'); igual(s.spam.length, 2); igual(s.spam[1][16], 'campo trampa');
   igual([s.spam[1][COL.propId], s.spam[1][COL.envio]], ['ZUL-2026-001', base.envio_id], 'Spam guarda todos los datos');
 });
 prueba('un reintento idéntico apartado no se duplica en "Spam"', function () {
@@ -75,7 +75,7 @@ prueba('"Spam" llena: responde error, nunca éxito sin guardar; Contactos sigue 
 });
 prueba('tres enlaces o más van a "Spam"; uno solo se guarda en Contactos', function () {
   var s = ZuluSim.montar(CODIGO);
-  ZuluSim.post(s.api, con({ notas: 'http://a.com https://b.com www.c.com' })); igual(s.filas.length, 1); igual(s.spam[1][15], 'varios enlaces');
+  ZuluSim.post(s.api, con({ notas: 'http://a.com https://b.com www.c.com' })); igual(s.filas.length, 1); igual(s.spam[1][16], 'varios enlaces');
   ZuluSim.post(s.api, con({ notas: 'vi esto https://www.zulurealstate.com/lote-222' })); igual(s.filas.length, 2, 'encabezado + 1'); igual(s.spam.length, 2);
 });
 prueba('un contacto nuevo avisa UNA vez, con datos, WhatsApp y propiedad; el reintento no repite', function () {
@@ -101,6 +101,39 @@ prueba('si el correo falla, la fila se guarda y se responde ok', function () {
 });
 prueba('probarAviso envía la muestra sin escribir en la hoja', function () {
   var s = ZuluSim.montar(CODIGO); s.api.probarAviso(); igual([s.correos.length, s.filas.length], [1, 0]);
+});
+
+
+// ---- Origen de la visita (columna 16) ----
+prueba('Origen: se guarda en la columna 16, recortado y a salvo de fórmulas; sin origen queda vacío', function () {
+  var s = ZuluSim.montar(CODIGO);
+  ZuluSim.post(s.api, con({ origen: 'instagram / bio / navidad' }));
+  ZuluSim.post(s.api, con({ envio_id: 'bbbb2222-0000-0000-0000-000000000002', huella: 'h0000000b2', origen: '=HYPERLINK("http://x")' }));
+  ZuluSim.post(s.api, con({ envio_id: 'cccc3333-0000-0000-0000-000000000003', huella: 'h0000000c3', origen: new Array(400).join('a') }));
+  ZuluSim.post(s.api, con({ envio_id: 'dddd4444-0000-0000-0000-000000000004', huella: 'h0000000d4' }));
+  igual(s.filas[1][15], 'instagram / bio / navidad');
+  igual(s.filas[2][15].charAt(0), "'", 'una fórmula se guarda como texto');
+  igual(s.filas[3][15].length, 160, 'se recorta a 160');
+  igual(s.filas[4][15], '', 'sin origen, vacío');
+});
+prueba('Origen: el aviso por correo lo incluye solo si existe', function () {
+  var s = ZuluSim.montar(CODIGO);
+  ZuluSim.post(s.api, con({ origen: 'instagram / bio / navidad' }));
+  ZuluSim.post(s.api, con({ envio_id: 'bbbb2222-0000-0000-0000-000000000002', huella: 'h0000000b2' }));
+  cierto(/Llegó desde: instagram \/ bio \/ navidad/.test(s.correos[0].body), 'con origen: ' + s.correos[0].body);
+  cierto(!/Llegó desde/.test(s.correos[1].body), 'sin origen no aparece la línea');
+});
+prueba('Origen: una hoja "Spam" anterior (Motivo en la columna 16) se migra sin mezclar datos', function () {
+  var s = ZuluSim.montar(CODIGO);
+  var viejo = ['Fecha', 'Nombre', 'Contacto', 'Presupuesto', 'Tipo de propiedad', 'Zona de interés', 'Notas', 'Página', 'ID propiedad', 'Propiedad', 'Enlace de la propiedad', 'ID de envío', 'Idioma', 'Huella', 'Reemplaza a', 'Motivo'];
+  s.spam.push(viejo); s.spam.push(['f', 'Spam viejo', 'x', '', '', '', '', '', '', '', '', 'viejo-id', 'es', 'h1', '', 'campo trampa']);
+  ZuluSim.post(s.api, con({ control: 'bot', origen: 'sitio: ejemplo.com' }));
+  igual(s.spam[0][15], 'Origen'); igual(s.spam[0][16], 'Motivo', 'encabezado migrado');
+  igual(s.spam[1][15], '', 'la fila vieja deja vacío Origen'); igual(s.spam[1][16], 'campo trampa', 'y conserva su motivo');
+  igual([s.spam[2][15], s.spam[2][16]], ['sitio: ejemplo.com', 'campo trampa'], 'la fila nueva cae en las columnas correctas');
+});
+prueba('doGet informa la versión nueva', function () {
+  var s = ZuluSim.montar(CODIGO); igual(JSON.parse(s.api.doGet().t).version, '2026-12-16');
 });
 
 print('\n' + pasadas + ' pasaron, ' + falladas + ' fallaron');
